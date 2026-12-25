@@ -1,25 +1,18 @@
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { api } from "../api/client";
 import type { LoginResult, Provider } from "../api/types";
 import { useAuth } from "../components/auth";
-import { Action, CodeField, Field, Form, Notice, Problem } from "../components/ui";
+import { SocialLoginProblem } from "../components/SocialLoginProblem";
+import { Action, CodeField, Field, Form, Notice } from "../components/ui";
 import { AuthPage } from "./AuthPage";
-
-const OAUTH_ERRORS: Record<string, string> = {
-  email_not_verified: "The provider has not verified your email address",
-  account_suspended: "This account is suspended",
-  identity_in_use: "That account is linked to another user",
-};
 
 export function Login() {
   const { me, finishLogin } = useAuth();
   const [byLink, setByLink] = useState(false);
   const [sentTo, setSentTo] = useState("");
-  const [query] = useSearchParams();
-  const oauthError = query.get("error");
   const providers = useQuery({
     queryKey: ["providers"],
     queryFn: () => api<Provider[]>("GET", "/auth/oauth/providers"),
@@ -47,11 +40,7 @@ export function Login() {
         </>
       }
     >
-      {oauthError && (
-        <Problem
-          error={new Error(OAUTH_ERRORS[oauthError] ?? "Sign-in with this provider did not work")}
-        />
-      )}
+      <SocialLoginProblem />
       {sentTo ? (
         <Notice>If {sentTo} has an account, a sign-in link is on its way.</Notice>
       ) : byLink ? (

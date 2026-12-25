@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter
 
 from app.api.deps import Ctx, Db, Me, RecentLogin
+from app.core.config import settings
 from app.core.errors import not_found
 from app.models import UserSession
 from app.schemas.auth import (
@@ -46,6 +47,7 @@ def me(me: Me, db: Db) -> MeOut:
         has_password=me.user.password_hash is not None,
         totp_enabled=me.user.totp_enabled,
         session_mfa=me.session.mfa,
+        admin_needs_mfa=settings.admin_requires_mfa and not me.session.mfa,
         permissions=sorted(admin_service.permissions_of(db, me.user.id)),
     )
 
@@ -142,12 +144,13 @@ def totp_enable(body: CodeIn, me: Me, db: Db, ctx: Ctx) -> BackupCodesOut:
     return BackupCodesOut(codes=mfa_service.enable(db, ctx, me.user, me.session, body.code))
 
 
-@router.post("/totp/disable", status_code=204, dependencies=[RecentLogin])
+# These two need a fresh code, which is already a proof. RecentLogin would ask for another one.
+@router.post("/totp/disable", status_code=204)
 def totp_disable(body: CodeIn, me: Me, db: Db, ctx: Ctx) -> None:
     mfa_service.disable(db, ctx, me.user, body.code)
 
 
-@router.post("/totp/backup-codes", dependencies=[RecentLogin])
+@router.post("/totp/backup-codes")
 def new_backup_codes(body: CodeIn, me: Me, db: Db, ctx: Ctx) -> BackupCodesOut:
     codes = mfa_service.regenerate_backup_codes(db, ctx, me.user, body.code)
     return BackupCodesOut(codes=codes)

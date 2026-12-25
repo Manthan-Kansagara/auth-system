@@ -100,7 +100,17 @@ def test_enable_needs_a_correct_code_and_disable_too(person, mail):
     ann.post("/me/totp/setup", expect=409)  # an active secret cannot be replaced
     ann.post("/me/totp/disable", {"code": "000000"}, 400)
     ann.post("/me/totp/disable", {"code": ann.code()}, 204)
+    assert ann.get("/me", 200).json()["session_mfa"] is False
     assert Browser(mail).login("ann@example.com")["status"] == "ok"
+
+
+def test_a_code_is_proof_enough_to_turn_it_off(person):
+    """Asking for a second code would fail: the first one has just been used up."""
+    ann = person("ann@example.com")
+    ann.enable_totp()
+    no_recent_login()
+    ann.post("/me/totp/backup-codes", {"code": ann.code()}, 200)
+    ann.post("/me/totp/disable", {"code": ann.code()}, 204)
 
 
 def test_proving_again_uses_the_strongest_factor(person):

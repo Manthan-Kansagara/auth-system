@@ -6,6 +6,7 @@ export type Me = {
   has_password: boolean;
   totp_enabled: boolean;
   session_mfa: boolean;
+  admin_needs_mfa: boolean;
   permissions: string[];
 };
 

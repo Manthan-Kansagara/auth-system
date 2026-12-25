@@ -14,7 +14,7 @@ const PAGE = 20;
 export function Admin() {
   const me = useMe();
   const can = (permission: string) => me.permissions.includes(permission);
-  if (!me.session_mfa)
+  if (me.admin_needs_mfa)
     return (
       <Section title="Admin" intro="The admin area needs two-step verification.">
         <p>
@@ -88,7 +88,7 @@ export function AdminUsers() {
               <small>
                 {user.name} · joined {when(user.created_at)}
               </small>
-              {editing === user.id && (
+              {editing === user.id && roles.data && (
                 <Form
                   submit="Save roles"
                   onSubmit={async (values) => {
@@ -98,7 +98,7 @@ export function AdminUsers() {
                     await reload();
                   }}
                 >
-                  {roles.data?.map((role) => (
+                  {roles.data.map((role) => (
                     <label key={role.id} className="check">
                       <input
                         type="checkbox"

@@ -26,7 +26,10 @@ from app.models import Passkey, User
 from app.services import audit_service, auth_service
 
 RP_ID = urlsplit(settings.frontend_url).hostname or "localhost"
-FAILED = AppError(400, "passkey_failed", "This passkey could not be verified")
+
+
+def failed() -> AppError:
+    return AppError(400, "passkey_failed", "This passkey could not be verified")
 
 
 def registration_options(db: Session, user: User) -> dict[str, Any]:
@@ -56,7 +59,7 @@ def register(
 ) -> Passkey:
     data = take_challenge("passkey-new", challenge_id)
     if data is None or data["user_id"] != str(user.id):
-        raise FAILED
+        raise failed()
     try:
         result = webauthn.verify_registration_response(
             credential=credential,
@@ -66,7 +69,7 @@ def register(
             require_user_verification=True,
         )
     except WebAuthnException as error:
-        raise FAILED from error
+        raise failed() from error
     if db.scalar(select(Passkey.id).where(Passkey.credential_id == result.credential_id)):
         raise AppError(409, "passkey_exists", "This passkey is already registered")
     passkey = Passkey(
@@ -102,12 +105,12 @@ def login(
     try:
         credential_id = base64url_to_bytes(str(credential["id"]))
     except (KeyError, ValueError) as error:
-        raise FAILED from error
+        raise failed() from error
     passkey = db.scalar(
         select(Passkey).where(Passkey.credential_id == credential_id).with_for_update()
     )
     if data is None or passkey is None:
-        raise FAILED
+        raise failed()
     try:
         result = webauthn.verify_authentication_response(
             credential=credential,
@@ -119,7 +122,7 @@ def login(
             require_user_verification=True,
         )
     except WebAuthnException as error:
-        raise FAILED from error
+        raise failed() from error
     passkey.sign_count = result.new_sign_count
     passkey.last_used_at = now()
     user = db.get_one(User, passkey.user_id)

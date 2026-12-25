@@ -123,7 +123,9 @@ class Browser:
     def signup(self, email: str, password: str = PASSWORD) -> "Browser":
         body = {"email": email, "name": "Test Person", "password": password}
         self.post("/auth/signup", body, 202)
-        self.post("/auth/verify-email", {"token": self.mail.token(email)}, 204)
+        self.post(
+            "/auth/verify-email", {"token": self.mail.token(email), "password": password}, 200
+        )
         return self
 
     def login(self, email: str, password: str = PASSWORD, remember: bool = False) -> dict:

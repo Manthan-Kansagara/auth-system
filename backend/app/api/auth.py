@@ -5,6 +5,7 @@ from fastapi.responses import RedirectResponse
 
 from app.api.deps import Ctx, Db, Me, RecentLogin
 from app.core.config import settings
+from app.core.context import REFRESH_COOKIE
 from app.core.errors import AppError
 from app.schemas.auth import (
     EmailIn,
@@ -14,9 +15,9 @@ from app.schemas.auth import (
     PasskeyLoginIn,
     PasskeyOptionsOut,
     ProviderOut,
-    ResetIn,
     SignupIn,
     TokenIn,
+    TokenPasswordIn,
     UrlOut,
 )
 from app.services import (
@@ -31,14 +32,11 @@ from app.services.session_service import Tokens
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-REFRESH_COOKIE = "refresh_token"
 OAUTH_COOKIE = "oauth_browser"
 COOKIE_PATH = "/api/auth"  # the browser sends the cookies nowhere else
 
 
 def set_session_cookie(response: Response, tokens: Tokens) -> None:
-    if tokens.refresh_token is None:
-        return
     response.set_cookie(
         REFRESH_COOKIE,
         tokens.refresh_token,
@@ -63,9 +61,9 @@ def signup(body: SignupIn, db: Db, ctx: Ctx) -> None:
     auth_service.signup(db, ctx, body.email, body.name, body.password)
 
 
-@router.post("/verify-email", status_code=204)
-def verify_email(body: TokenIn, db: Db, ctx: Ctx) -> None:
-    auth_service.confirm_signup(db, ctx, body.token)
+@router.post("/verify-email")
+def verify_email(body: TokenPasswordIn, response: Response, db: Db, ctx: Ctx) -> LoginOut:
+    return _reply(response, auth_service.confirm_signup(db, ctx, body.token, body.password))
 
 
 @router.post("/login")
@@ -113,7 +111,7 @@ def forgot_password(body: EmailIn, db: Db, ctx: Ctx) -> None:
 
 
 @router.post("/reset-password", status_code=204)
-def reset_password(body: ResetIn, db: Db, ctx: Ctx) -> None:
+def reset_password(body: TokenPasswordIn, db: Db, ctx: Ctx) -> None:
     auth_service.reset_password(db, ctx, body.token, body.password)
 
 
@@ -166,7 +164,7 @@ def oauth_start(provider: str, ctx: Ctx) -> RedirectResponse:
 
 @router.post("/oauth/{provider}/link", dependencies=[RecentLogin])
 def oauth_link(provider: str, me: Me, response: Response, ctx: Ctx) -> UrlOut:
-    url, browser = oauth_service.start(ctx, provider, link_user=me.user.id)
+    url, browser = oauth_service.start(ctx, provider, link_to=me.session)
     _set_oauth_cookie(response, browser)
     return UrlOut(url=url)
 
@@ -181,18 +179,23 @@ def oauth_callback(
     oauth_browser: Annotated[str, Cookie()] = "",
 ) -> RedirectResponse:
     """The browser arrives here from the provider, so every answer is a redirect."""
+    page = "/login"
     try:
-        linked, result = oauth_service.callback(db, ctx, provider, code, state, oauth_browser)
+        flow = oauth_service.take_flow(provider, state, oauth_browser)
+        if flow["link_session"]:
+            page = "/settings/security"
+        result = oauth_service.finish(db, ctx, provider, code, flow)
     except AppError as error:
-        response = RedirectResponse(f"{settings.frontend_url}/login?error={error.code}", 303)
+        if error.code == "session_ended":
+            page = "/login"
+        response = RedirectResponse(f"{settings.frontend_url}{page}?error={error.code}", 303)
     else:
-        if linked:
+        if result is None:
             response = RedirectResponse(f"{settings.frontend_url}/settings/security", 303)
         elif isinstance(result, Tokens):
             response = RedirectResponse(settings.frontend_url, 303)
             set_session_cookie(response, result)
         else:
-            assert result is not None  # noqa: S101
             url = f"{settings.frontend_url}/login/verify#token={result.mfa_token}"
             response = RedirectResponse(url, 303)
     response.delete_cookie(OAUTH_COOKIE, path=COOKIE_PATH)

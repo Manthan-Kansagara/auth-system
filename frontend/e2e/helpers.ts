@@ -27,8 +27,9 @@ export async function signUp(page: Page, email: string) {
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
   await page.goto(await mailLink(email, "Confirm your email address"));
-  await page.getByRole("button", { name: "Confirm email" }).click();
-  await expect(page.getByText("Your account is ready")).toBeVisible();
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Confirm and sign in" }).click();
+  await signedIn(page, email);
 }
 
 export async function fillLogin(page: Page, email: string, password = PASSWORD) {
@@ -45,8 +46,6 @@ export async function signedIn(page: Page, email: string) {
 export async function newPerson(page: Page, name: string) {
   const email = newEmail(name);
   await signUp(page, email);
-  await fillLogin(page, email);
-  await signedIn(page, email);
   return email;
 }
 

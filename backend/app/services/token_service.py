@@ -12,7 +12,9 @@ from app.core.errors import AppError
 from app.core.security import hash_token, new_token, now
 from app.models import OneTimeToken
 
-BAD_LINK = AppError(400, "bad_link", "This link is invalid, expired or already used")
+
+def bad_link() -> AppError:
+    return AppError(400, "bad_link", "This link is invalid, expired or already used")
 
 
 def issue(
@@ -54,7 +56,7 @@ def _usable(purpose: str, token: str) -> tuple[Any, ...]:
 def peek(db: Session, purpose: str, token: str) -> OneTimeToken:
     row = db.scalar(select(OneTimeToken).where(*_usable(purpose, token)))
     if row is None:
-        raise BAD_LINK
+        raise bad_link()
     return row
 
 
@@ -67,7 +69,7 @@ def redeem(db: Session, purpose: str, token: str) -> OneTimeToken:
         .returning(OneTimeToken)
     )
     if row is None:
-        raise BAD_LINK
+        raise bad_link()
     return row
 
 

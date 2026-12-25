@@ -1,6 +1,8 @@
 import pytest
 
+from tests.authenticator import Authenticator
 from tests.conftest import Browser, no_recent_login, sql
+from tests.test_mfa_passkeys import add_passkey
 
 
 @pytest.fixture
@@ -127,6 +129,34 @@ def test_organization_can_require_two_steps(team):
     assert member.get(f"/orgs/{org}/projects", 403).json()["code"] == "mfa_required"
     member.enable_totp()
     member.get(f"/orgs/{org}/projects", 200)
+
+
+def test_admin_cannot_replace_an_invitation_from_the_owner(team):
+    org, people = team
+    path, bob = f"/orgs/{org}/invitations", "bob@example.com"
+    people["owner"].post(path, {"email": bob, "role": "admin"}, 201)
+    people["admin"].post(path, {"email": bob, "role": "viewer"}, 403)
+    assert people["owner"].get(path, 200).json()[0]["role"] == "admin"
+
+
+def test_leaving_never_needs_two_steps(team):
+    org, people = team
+    people["owner"].enable_totp()
+    people["owner"].call("PUT", f"/orgs/{org}", {"name": "Acme", "require_mfa": True}, 204)
+    people["member"].post(f"/orgs/{org}/leave", expect=204)
+    assert people["member"].get("/orgs", 200).json() == []
+    people["owner"].post(f"/orgs/{org}/leave", expect=409)
+
+
+def test_passkey_owner_can_use_keys_where_two_steps_are_required(team, mail):
+    org, people = team
+    owner = people["owner"]
+    robot = script(mail, make_key(owner, org, ["projects:read"])["secret"])
+    owner.enable_totp()
+    add_passkey(owner, Authenticator())
+    owner.call("PUT", f"/orgs/{org}", {"name": "Acme", "require_mfa": True}, 204)
+    owner.post("/me/totp/disable", {"code": owner.code()}, 204)
+    robot.get(f"/orgs/{org}/projects", 200)
 
 
 # --- API keys ----------------------------------------------------------------

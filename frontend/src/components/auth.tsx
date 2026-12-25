@@ -28,10 +28,19 @@ export function useMe() {
 }
 
 const RETURN_TO = "return-to";
+let lastUser: string | null = null; // who was signed in when a page was left
+
+function readReturnTo(userId: string): string {
+  const saved = JSON.parse(sessionStorage.getItem(RETURN_TO) ?? "null");
+  // Someone else on the same computer must not land on the page of the person before.
+  const usable = saved && (saved.user === null || saved.user === userId);
+  return usable ? saved.path : "/organizations";
+}
 
 /** "/" sends people on to the page they first asked for. Every sign-in method ends here. */
 export function Home() {
-  const [next] = useState(() => sessionStorage.getItem(RETURN_TO) ?? "/organizations");
+  const { id } = useMe();
+  const [next] = useState(() => readReturnTo(id));
   useEffect(() => sessionStorage.removeItem(RETURN_TO), []);
   return <Navigate to={next} replace />;
 }
@@ -42,7 +51,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const cache = useQueryClient();
 
-  const reload = useCallback(async () => setMe(await api<Me>("GET", "/me")), []);
+  const reload = useCallback(async () => {
+    const person = await api<Me>("GET", "/me");
+    lastUser = person.id;
+    setMe(person);
+  }, []);
 
   useEffect(() => {
     setListeners({
@@ -75,7 +88,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await api("POST", "/auth/logout");
-    sessionStorage.removeItem(RETURN_TO);
     signOutHere();
     navigate("/login");
   }, [navigate]);
@@ -95,6 +107,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const { me } = useAuth();
   const { pathname, hash } = useLocation();
   if (me) return children;
-  if (pathname !== "/") sessionStorage.setItem(RETURN_TO, pathname + hash);
+  if (pathname !== "/")
+    sessionStorage.setItem(RETURN_TO, JSON.stringify({ path: pathname + hash, user: lastUser }));
   return <Navigate to="/login" replace />;
 }

@@ -20,10 +20,12 @@ from app.core.context import Context
 from app.core.errors import AppError, not_found
 from app.core.security import hash_token, new_token
 from app.core.store import rate_limit, save_challenge, take_challenge
-from app.models import Identity, User
-from app.services import audit_service, auth_service
+from app.models import Identity, User, UserSession
+from app.services import audit_service, auth_service, session_service
 
-FAILED = AppError(400, "oauth_failed", "Sign-in with this provider did not work. Try again")
+
+def failed() -> AppError:
+    return AppError(400, "oauth_failed", "Sign-in with this provider did not work. Try again")
 
 
 @dataclass(frozen=True)
@@ -103,7 +105,7 @@ def _redirect_uri(provider: Provider) -> str:
     return f"{settings.frontend_url}/api/auth/oauth/{provider.name}/callback"
 
 
-def start(ctx: Context, name: str, link_user: uuid.UUID | None = None) -> tuple[str, str]:
+def start(ctx: Context, name: str, link_to: UserSession | None = None) -> tuple[str, str]:
     """Returns the provider URL and a secret for a cookie that ties the flow to this browser."""
     rate_limit("oauth-ip", ctx.ip, 60, 900)
     provider = get_provider(name)
@@ -115,7 +117,7 @@ def start(ctx: Context, name: str, link_user: uuid.UUID | None = None) -> tuple[
             "verifier": verifier,
             "nonce": nonce,
             "browser": hash_token(browser),
-            "link_user": str(link_user) if link_user else None,
+            "link_session": str(link_to.id) if link_to else None,
         },
         600,
     )
@@ -134,32 +136,37 @@ def start(ctx: Context, name: str, link_user: uuid.UUID | None = None) -> tuple[
     return f"{provider.authorize_url}?{urlencode(query)}", browser
 
 
-def callback(
-    db: Session, ctx: Context, name: str, code: str, state: str, browser: str
-) -> tuple[bool, auth_service.LoginResult | None]:
-    """Returns (was this linking an account?, login result)."""
-    data = take_challenge("oauth", state)
+def take_flow(name: str, state: str, browser: str) -> dict[str, Any]:
+    """What `start` saved. It works once, and only in the browser that started."""
+    flow = take_challenge("oauth", state)
     # Without the cookie check, an attacker could sign you in to *their* account.
     if (
-        data is None
-        or data["provider"] != name
-        or not hmac.compare_digest(data["browser"], hash_token(browser))
+        flow is None
+        or flow["provider"] != name
+        or not hmac.compare_digest(flow["browser"], hash_token(browser))
     ):
-        raise FAILED
+        raise failed()
+    return flow
+
+
+def finish(
+    db: Session, ctx: Context, name: str, code: str, flow: dict[str, Any]
+) -> auth_service.LoginResult | None:
+    """Returns None when an account was linked instead of signing in."""
     provider = get_provider(name)
     try:
-        tokens = _exchange(provider, code, data["verifier"])
+        tokens = _exchange(provider, code, flow["verifier"])
         profile = (
-            _oidc_profile(provider, tokens["id_token"], data["nonce"])
+            _oidc_profile(provider, tokens["id_token"], flow["nonce"])
             if provider.issuer
             else _github_profile(tokens["access_token"])
         )
     except (httpx.HTTPError, jwt.PyJWTError, KeyError, ValueError) as error:
-        raise FAILED from error
-    if data["link_user"]:
-        _link(db, ctx, provider, profile, uuid.UUID(data["link_user"]))
-        return True, None
-    return False, _sign_in(db, ctx, provider, profile)
+        raise failed() from error
+    if flow["link_session"]:
+        _link(db, ctx, provider, profile, uuid.UUID(flow["link_session"]))
+        return None
+    return _sign_in(db, ctx, provider, profile)
 
 
 def _exchange(provider: Provider, code: str, verifier: str) -> dict[str, Any]:
@@ -252,13 +259,17 @@ def _sign_in(
 
 
 def _link(
-    db: Session, ctx: Context, provider: Provider, profile: Profile, user_id: uuid.UUID
+    db: Session, ctx: Context, provider: Provider, profile: Profile, session_id: uuid.UUID
 ) -> None:
+    # Minutes have passed since the start. A sign-out or password reset must stop this too.
+    session = db.get(UserSession, session_id)
+    user = db.get(User, session.user_id) if session else None
+    if session is None or user is None or not session_service.is_live(session, user):
+        raise session_service.sign_in_again()
     identity = _find(db, provider, profile)
-    if identity and identity.user_id != user_id:
+    if identity and identity.user_id != user.id:
         raise AppError(409, "identity_in_use", "That account is linked to another user")
     if identity is None:
-        user = db.get_one(User, user_id)
         _add(db, ctx, provider, profile, user)
         db.commit()
         ctx.send_mail(

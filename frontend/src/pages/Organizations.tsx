@@ -80,7 +80,12 @@ export function Organization() {
       <>
         <Problem error={org.error} />
         {org.error instanceof ApiError && org.error.code === "mfa_required" && (
-          <Link to="/settings/security">Set up two-step verification</Link>
+          <>
+            <p>
+              <Link to="/settings/security">Set up two-step verification</Link>
+            </p>
+            <LeaveButton id={id} />
+          </>
         )}
       </>
     );
@@ -97,6 +102,24 @@ export function Organization() {
       {can("org:update") && <OrgSettings org={org.data} canDelete={can("org:delete")} />}
       {can("org:audit") && <OrgActivity id={id} />}
     </>
+  );
+}
+
+function LeaveButton({ id }: { id: string }) {
+  const cache = useQueryClient();
+  const navigate = useNavigate();
+  return (
+    <Action
+      danger
+      confirm="Leave?"
+      onClick={async () => {
+        await api("POST", `/orgs/${id}/leave`);
+        await cache.invalidateQueries({ queryKey: ["orgs"] });
+        navigate("/organizations");
+      }}
+    >
+      Leave
+    </Action>
   );
 }
 
@@ -160,7 +183,6 @@ const RoleOptions = ({ roles }: { roles: OrgRole[] }) =>
 function Members({ id, role, canManage }: { id: string; role: OrgRole; canManage: boolean }) {
   const me = useMe();
   const cache = useQueryClient();
-  const navigate = useNavigate();
   const { items, error, reload } = useList<Member>(id, "members");
   const [problem, setProblem] = useState<Error | null>(null);
   const allowed = assignable(role);
@@ -200,17 +222,7 @@ function Members({ id, role, canManage }: { id: string; role: OrgRole; canManage
                   <Badge>{m.role}</Badge>
                 )}
                 {m.user_id === me.id ? (
-                  <Action
-                    danger
-                    confirm="Leave?"
-                    onClick={async () => {
-                      await api("DELETE", `/orgs/${id}/members/${me.id}`);
-                      await cache.invalidateQueries({ queryKey: ["orgs"] });
-                      navigate("/organizations");
-                    }}
-                  >
-                    Leave
-                  </Action>
+                  <LeaveButton id={id} />
                 ) : (
                   manageable && (
                     <Action

@@ -53,15 +53,20 @@ def search(
         query = query.where(AuditLog.org_id == org_id)
     if action:
         query = query.where(AuditLog.action.startswith(action, autoescape=True))
+
+    # In their own feed, people must not learn from where an administrator works.
+    def hidden(log: AuditLog) -> bool:
+        return user_id is not None and log.actor_id is not None and log.actor_id != user_id
+
     return [
         {
             "id": log.id,
             "created_at": log.created_at,
             "action": log.action,
-            "actor_email": email,
+            "actor_email": "an administrator" if hidden(log) else email,
             "target_id": log.target_id,
-            "ip": log.ip,
-            "user_agent": log.user_agent,
+            "ip": "" if hidden(log) else log.ip,
+            "user_agent": "" if hidden(log) else log.user_agent,
             "detail": log.detail,
         }
         for log, email in db.execute(query)

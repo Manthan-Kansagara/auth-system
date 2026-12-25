@@ -167,9 +167,13 @@ def invite(db: Session, ctx: Context, access: OrgAccess, email: str, role: OrgRo
     if db.scalar(already):
         raise AppError(409, "already_member", "This person is already a member")
     # A new invitation replaces the old one, whose link stops working.
-    db.execute(
-        delete(Invitation).where(Invitation.org_id == access.org.id, Invitation.email == email)
+    existing = db.scalar(
+        select(Invitation).where(Invitation.org_id == access.org.id, Invitation.email == email)
     )
+    if existing:
+        _check_rank(access, existing.role)
+        db.delete(existing)
+        db.flush()
     token = new_token()
     invitation = Invitation(
         org_id=access.org.id,

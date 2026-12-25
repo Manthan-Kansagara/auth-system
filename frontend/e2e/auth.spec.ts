@@ -112,6 +112,33 @@ test("social login, then return to the page that was asked for", async ({ page }
   await expect(page.getByText("identity.linked")).toBeVisible();
 });
 
+test("the next person does not land on the page of the person before", async ({ page }) => {
+  await newPerson(page, "ann");
+  await page.goto("/settings/activity");
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await newPerson(page, "bob");
+  await expect(page).toHaveURL(/\/organizations$/);
+});
+
+test("linking an account that belongs to someone else explains why", async ({ page, browser }) => {
+  const taken = newEmail("social");
+  const other = await (await browser.newContext()).newPage();
+  await other.goto("/login");
+  await other.getByRole("link", { name: "Continue with Demo provider" }).click();
+  await other.getByLabel("Email").fill(taken);
+  await other.getByRole("button", { name: "Allow" }).click();
+  await signedIn(other, taken);
+  await newPerson(page, "bob");
+  await page.goto("/settings/security");
+  await page.getByRole("button", { name: "Link Demo provider" }).click();
+  await page.getByLabel("Email").fill(taken);
+  await page.getByRole("button", { name: "Allow" }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "That account is already linked to another user",
+  );
+});
+
 test("end the session of another device", async ({ page, browser }) => {
   const email = await newPerson(page, "ann");
   const phone = await (await browser.newContext({ userAgent: "Pocket phone" })).newPage();

@@ -1,5 +1,7 @@
 import pytest
 
+from app.core.config import settings
+from scripts import seed
 from tests.conftest import Browser, grant, sql
 
 
@@ -105,6 +107,41 @@ def test_no_privilege_escalation(admin, role_manager, person):
 def test_admins_cannot_act_on_themselves_or_leave_nobody(admin):
     admin.call("PUT", f"/admin/users/{admin.id}/active", {"active": False}, 403)
     assert admin.call("DELETE", "/me", expect=409).json()["code"] == "last_admin"
+
+
+def test_a_suspended_admin_does_not_count(admin, person):
+    person("second@example.com")
+    grant("second@example.com", "admin")
+    sql("UPDATE users SET is_active = false WHERE email = 'second@example.com'")
+    assert admin.call("DELETE", "/me", expect=409).json()["code"] == "last_admin"
+
+
+def test_two_steps_for_admins_can_be_switched_off(person, monkeypatch):
+    ann = person("ann@example.com")
+    grant("ann@example.com", "admin")
+    assert ann.get("/me", 200).json()["admin_needs_mfa"] is True
+    monkeypatch.setattr(settings, "admin_requires_mfa", False)
+    assert ann.get("/me", 200).json()["admin_needs_mfa"] is False
+    ann.get("/admin/users", 200)
+
+
+def test_first_admin_comes_from_the_settings(browser, monkeypatch):
+    monkeypatch.setattr(settings, "admin_email", "First@example.com")
+    monkeypatch.setattr(settings, "admin_password", "correct horse battery")
+    seed.main()
+    seed.main()  # running it again changes nothing
+    browser.login("first@example.com")
+    assert "roles:manage" in browser.get("/me", 200).json()["permissions"]
+
+
+def test_people_do_not_see_the_address_of_an_admin(admin, person):
+    ann = person("ann@example.com")
+    admin.post(f"/admin/users/{ann.id}/sign-out", expect=204)
+    ann.login("ann@example.com")
+    events = {e["action"]: e for e in ann.get("/me/activity", 200).json()}
+    seen = events["user.signed_out"]
+    assert (seen["actor_email"], seen["ip"], seen["user_agent"]) == ("an administrator", "", "")
+    assert events["login.success"]["ip"]
 
 
 def test_audit_log(admin, person):

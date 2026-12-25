@@ -29,12 +29,9 @@ test("invite someone, limit what they can do, use an API key", async ({
 
   // The invited person has no account yet. After signing up they land on the invitation.
   const other = await (await browser.newContext()).newPage();
-  const invitation = await mailLink(guest, "You have been invited");
+  await other.goto(await mailLink(guest, "You have been invited"));
+  await expect(other.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await signUp(other, guest);
-  await other.goto(invitation);
-  await other.getByLabel("Email").fill(guest);
-  await other.getByLabel("Password").fill("violet anchor teapot 7291");
-  await other.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(other.getByRole("heading", { name: "Join Acme" })).toBeVisible();
   await other.getByRole("button", { name: "Accept invitation" }).click();
   await expect(other.getByText("Website")).toBeVisible();

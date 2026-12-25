@@ -19,7 +19,11 @@ from app.core.store import rate_limit, reset_limit
 from app.models import BackupCode, User, UserSession
 from app.services import audit_service
 
-WRONG_CODE = AppError(400, "wrong_code", "That code is not correct")
+
+def wrong_code() -> AppError:
+    return AppError(400, "wrong_code", "That code is not correct")
+
+
 _ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # without look-alikes: i l o 0 1
 
 
@@ -63,7 +67,7 @@ def check_code(db: Session, user_id: uuid.UUID, code: str, allow_backup: bool = 
         .execution_options(populate_existing=True)
     )
     if user is None:
-        raise WRONG_CODE
+        raise wrong_code()
     code = code.strip().replace(" ", "")
     if code.isascii() and code.isdigit() and len(code) == 6:
         if _check_totp(user, code):
@@ -83,7 +87,7 @@ def check_code(db: Session, user_id: uuid.UUID, code: str, allow_backup: bool = 
         if used:
             reset_limit("mfa", str(user_id))
             return "backup_code"
-    raise WRONG_CODE
+    raise wrong_code()
 
 
 def _new_backup_codes(db: Session, user: User) -> list[str]:
@@ -125,6 +129,12 @@ def remove(db: Session, user: User) -> None:
     user.totp_enabled = False
     user.totp_secret = None
     db.execute(delete(BackupCode).where(BackupCode.user_id == user.id))
+    # Open sessions no longer count as "two steps", unless a passkey was used.
+    db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == user.id, UserSession.method != "passkey")
+        .values(mfa=False)
+    )
 
 
 def disable(db: Session, ctx: Context, user: User, code: str) -> None:

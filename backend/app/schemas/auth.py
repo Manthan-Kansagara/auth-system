@@ -27,7 +27,7 @@ class TokenIn(BaseModel):
     token: Token
 
 
-class ResetIn(BaseModel):
+class TokenPasswordIn(BaseModel):
     token: Token
     password: Password
 
@@ -71,6 +71,7 @@ class MeOut(BaseModel):
     has_password: bool
     totp_enabled: bool
     session_mfa: bool
+    admin_needs_mfa: bool
     permissions: list[str]
 
 

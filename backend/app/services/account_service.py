@@ -13,20 +13,29 @@ from app.services import audit_service, auth_service, token_service
 
 
 def request_email_change(db: Session, ctx: Context, user: User, new_email: str) -> None:
-    rate_limit("mail-email", user.email, 5, 3600)
-    if auth_service.find_user(db, new_email):
-        return  # same reply as below, so this cannot be used to look for accounts
-    token = token_service.issue(
-        db, "change_email", new_email, 60, user.id, {"old_email": user.email}
-    )
+    # A counter of its own. Shared with password reset, a thief could use it up and lock that.
+    rate_limit("change-email", str(user.id), 5, 3600)
+    # The caller sees the same reply, audit event and mail in both cases. Only the owner of the
+    # other mailbox learns that the address already has an account.
     audit_service.record(db, ctx, "email.change_requested", user.id, user.id)
+    if auth_service.find_user(db, new_email):
+        ctx.send_mail(
+            new_email,
+            "Someone tried to use your email address",
+            "Someone wanted to move their account to this address, but it already has an account. "
+            "Nothing was changed.",
+        )
+    else:
+        token = token_service.issue(
+            db, "change_email", new_email, 60, user.id, {"old_email": user.email}
+        )
+        ctx.send_mail(
+            new_email,
+            "Confirm your new email address",
+            "Use this link within 1 hour to finish the change.",
+            ("Confirm new address", token_service.link("/confirm-email-change", token)),
+        )
     db.commit()
-    ctx.send_mail(
-        new_email,
-        "Confirm your new email address",
-        "Use this link within 1 hour to finish the change.",
-        ("Confirm new address", token_service.link("/confirm-email-change", token)),
-    )
     ctx.send_mail(
         user.email,
         "Your email address is about to change",
@@ -41,21 +50,26 @@ def confirm_email_change(db: Session, ctx: Context, token: str) -> None:
     user = db.get_one(User, row.user_id)
     old = row.data["old_email"]
     if user.email != old or not user.is_active:
-        raise token_service.BAD_LINK
+        raise token_service.bad_link()
     user.email = row.email
-    token_service.discard(db, user.id)
-    audit_service.record(db, ctx, "email.changed", user.id, user.id)
     try:
-        db.commit()
+        db.flush()  # someone may have registered the address in the meantime
     except IntegrityError as error:
         db.rollback()
         raise AppError(409, "email_taken", "That address already has an account") from error
+    token_service.discard(db, user.id)
+    audit_service.record(db, ctx, "email.changed", user.id, user.id)
+    db.commit()
     ctx.send_mail(old, "Your email address was changed", "Sign in with your new address from now.")
 
 
 def delete_account(db: Session, ctx: Context, user: User) -> None:
+    # The lock makes two admins who leave at the same moment wait for each other.
+    role_id = db.scalar(select(Role.id).where(Role.name == "admin").with_for_update())
     admins = (
-        select(UserRole.user_id).join(Role).where(Role.name == "admin", Role.is_system.is_(True))
+        select(User.id)
+        .join(UserRole, UserRole.user_id == User.id)
+        .where(UserRole.role_id == role_id, User.is_active)
     )
     admin_ids = set(db.scalars(admins))
     if admin_ids == {user.id}:

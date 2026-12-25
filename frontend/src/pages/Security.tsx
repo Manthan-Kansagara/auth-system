@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { Provider, Security as SecurityData } from "../api/types";
 import { useAuth, useMe } from "../components/auth";
 import { when } from "../components/format";
+import { SocialLoginProblem } from "../components/SocialLoginProblem";
 import {
   Action,
   Badge,
@@ -28,6 +29,7 @@ export function Security() {
   if (security.error) return <Problem error={security.error} />;
   return (
     <>
+      <SocialLoginProblem />
       <PasswordSection />
       <TwoStep codesLeft={security.data.backup_codes_left} />
       <Passkeys data={security.data} />

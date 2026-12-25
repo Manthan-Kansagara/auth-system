@@ -1,5 +1,9 @@
 class AppError(Exception):
-    """An expected failure. `code` is stable, so the frontend can react to it."""
+    """An expected failure. `code` is stable, so the frontend can react to it.
+
+    Make a new object for each raise. Python adds the call stack to an exception, so one shared
+    object would keep the data of every failed request in memory.
+    """
 
     def __init__(
         self, status: int, code: str, message: str, headers: dict[str, str] | None = None

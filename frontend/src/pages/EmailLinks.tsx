@@ -54,14 +54,26 @@ function LinkPage({
 }
 
 export function VerifyEmail() {
+  const { me, finishLogin } = useAuth();
+  if (me) return <Navigate to="/" replace />;
   return (
     <LinkPage
       title="Confirm your email"
-      intro="One click and your account is ready."
-      submit="Confirm email"
-      done="Your account is ready. You can sign in now."
-      onSubmit={(token) => api("POST", "/auth/verify-email", { token })}
-    />
+      intro="Enter the password you chose when you signed up. This makes sure that nobody else used your address."
+      submit="Confirm and sign in"
+      onSubmit={async (token, { password }) =>
+        finishLogin(await api<LoginResult>("POST", "/auth/verify-email", { token, password }))
+      }
+    >
+      <Field
+        label="Password"
+        name="password"
+        type="password"
+        autoComplete="current-password"
+        required
+        autoFocus
+      />
+    </LinkPage>
   );
 }
 
@@ -96,7 +108,7 @@ export function ResetPassword() {
   return (
     <LinkPage
       title="Choose a new password"
-      intro="All your devices will be signed out."
+      intro="For safety, this signs out all your devices and removes your passkeys, linked accounts and API keys."
       submit="Save password"
       done="Your password was changed. Sign in with the new one."
       onSubmit={(token, { password }) => api("POST", "/auth/reset-password", { token, password })}

@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     refresh_grace_seconds: int = 10
     recent_login_minutes: int = 10
 
+    admin_email: str = ""  # the first admin, created by scripts/seed.py
+    admin_password: str = ""
     admin_requires_mfa: bool = True
     check_breached_passwords: bool = True
 

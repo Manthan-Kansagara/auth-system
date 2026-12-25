@@ -125,10 +125,23 @@ def test_link_and_unlink(person, provider):
     assert ann.get(path, 303).headers["location"].endswith("/settings/security")
     url = bob.post("/auth/oauth/demo/link", expect=200).json()["url"]
     path = approve(provider, url, "ann.private@example.com")
-    assert bob.get(path, 303).headers["location"].endswith("error=identity_in_use")
+    location = bob.get(path, 303).headers["location"]
+    assert location.endswith("/settings/security?error=identity_in_use")
     [identity] = ann.get("/me/security", 200).json()["identities"]
     bob.call("DELETE", f"/me/identities/{identity['id']}", expect=404)
     ann.call("DELETE", f"/me/identities/{identity['id']}", expect=204)
+
+
+def test_a_link_cannot_be_finished_after_the_session_ended(person, provider, mail):
+    """An intruder starts linking, the owner resets the password, the intruder continues."""
+    intruder = person("ann@example.com")
+    url = intruder.post("/auth/oauth/demo/link", expect=200).json()["url"]
+    path = approve(provider, url, "intruder@example.com")
+    intruder.post("/auth/forgot-password", {"email": "ann@example.com"}, 202)
+    body = {"token": mail.token("ann@example.com"), "password": "a brand new password"}
+    intruder.post("/auth/reset-password", body, 204)
+    assert intruder.get(path, 303).headers["location"].endswith("error=session_ended")
+    assert sql("SELECT * FROM identities") == []
 
 
 def test_github_uses_only_the_verified_primary_email(monkeypatch):

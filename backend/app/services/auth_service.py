@@ -3,7 +3,7 @@
 import uuid
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -12,7 +12,7 @@ from app.core.context import Context
 from app.core.errors import AppError
 from app.core.security import check_password_rules, hash_password, now, verify_password
 from app.core.store import rate_limit, read_challenge, reset_limit, save_challenge, take_challenge
-from app.models import User, UserSession
+from app.models import ApiKey, Identity, Passkey, User, UserSession
 from app.services import audit_service, mfa_service, session_service, token_service
 from app.services.session_service import Tokens
 
@@ -67,11 +67,24 @@ def signup(db: Session, ctx: Context, email: str, name: str, password: str) -> N
     )
 
 
-def confirm_signup(db: Session, ctx: Context, token: str) -> None:
+def confirm_signup(db: Session, ctx: Context, token: str, password: str) -> LoginResult:
+    """The link proves the mailbox, the password proves who filled in the form.
+
+    With the link alone, an attacker could sign up with your address and their password, and
+    your click on "Confirm" would hand them a working account.
+    """
+    row = token_service.peek(db, "signup", token)
+    rate_limit("signup-confirm", str(row.id), 10, HOUR)
+    if not verify_password(password, row.data["password_hash"])[0]:
+        raise AppError(
+            400,
+            "wrong_password",
+            "That is not the password from the sign-up. You can sign up again",
+        )
     row = token_service.redeem(db, "signup", token)
-    create_user(db, ctx, row.email, row.data["name"], "password", row.data["password_hash"])
+    user = create_user(db, ctx, row.email, row.data["name"], "password", row.data["password_hash"])
     row.data = {}  # the hash now lives in the users table only
-    db.commit()
+    return finish_login(db, ctx, user, "password", remember=False)
 
 
 def create_user(
@@ -180,7 +193,7 @@ def use_magic_link(db: Session, ctx: Context, token: str) -> LoginResult:
     row = token_service.redeem(db, "magic_link", token)
     user = db.get_one(User, row.user_id)
     if user.email != row.email:  # the address was changed after the link was sent
-        raise token_service.BAD_LINK
+        raise token_service.bad_link()
     return finish_login(db, ctx, user, "magic_link", remember=True)
 
 
@@ -202,9 +215,12 @@ def reset_password(db: Session, ctx: Context, token: str, password: str) -> None
     row = token_service.peek(db, "reset_password", token)
     user = db.get_one(User, row.user_id)
     if user.email != row.email:
-        raise token_service.BAD_LINK
+        raise token_service.bad_link()
     check_password_rules(password, user.email)  # a weak password must not waste the link
     token_service.redeem(db, "reset_password", token)
+    # Someone who was in the account may have added other ways to get back in.
+    for credential in (Passkey, Identity, ApiKey):
+        db.execute(delete(credential).where(credential.user_id == user.id))
     _set_password(db, ctx, user, password, keep=None)
 
 
@@ -220,7 +236,8 @@ def _set_password(
     ctx.send_mail(
         user.email,
         "Your password was changed",
-        "Other devices have been signed out. If this was not you, reset your password now.",
+        "Other devices have been signed out. If this was not you, reset your password now: that "
+        "also removes all passkeys, linked accounts and API keys.",
         ("Reset password", f"{settings.frontend_url}/forgot-password"),
     )
 

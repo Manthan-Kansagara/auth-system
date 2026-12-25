@@ -34,6 +34,7 @@ CanSeeMembers = Annotated[OrgAccess, Depends(org_access("members:read"))]
 CanManageMembers = Annotated[OrgAccess, Depends(org_access("members:manage"))]
 CanReadProjects = Annotated[OrgAccess, Depends(org_access("projects:read"))]
 CanWriteProjects = Annotated[OrgAccess, Depends(org_access("projects:write"))]
+CanLeave = Annotated[OrgAccess, Depends(org_access("org:read", mfa_policy=False))]
 PeopleOnly = Depends(get_signed_in)  # not for API keys
 
 
@@ -92,6 +93,11 @@ def set_member_role(
 @router.delete("/orgs/{org_id}/members/{user_id}", status_code=204)
 def remove_member(user_id: UUID, access: CanSeeMembers, db: Db, ctx: Ctx) -> None:
     org_service.remove_member(db, ctx, access, user_id)
+
+
+@router.post("/orgs/{org_id}/leave", status_code=204, dependencies=[PeopleOnly])
+def leave_org(access: CanLeave, db: Db, ctx: Ctx) -> None:
+    org_service.remove_member(db, ctx, access, access.user.id)
 
 
 @router.get("/orgs/{org_id}/invitations", response_model=list[InviteOut])

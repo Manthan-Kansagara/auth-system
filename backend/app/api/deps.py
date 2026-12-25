@@ -18,7 +18,7 @@ from app.core.security import hash_token, now, read_access_token
 from app.core.store import rate_limit
 from app.db.session import get_db
 from app.models import ApiKey, Membership, Organization, User, UserSession
-from app.services import admin_service, auth_service
+from app.services import admin_service, auth_service, passkey_service, session_service
 from app.services.org_service import KEY_PREFIX, OrgAccess
 
 Db = Annotated[Session, Depends(get_db)]
@@ -53,8 +53,8 @@ def get_principal(request: Request, db: Db) -> Principal:
         .join(User, User.id == UserSession.user_id)
         .where(UserSession.id == uuid.UUID(claims["sid"]), User.id == uuid.UUID(claims["sub"]))
     ).first()
-    if row is None or row[0].revoked_at or row[0].expires_at <= now() or not row[1].is_active:
-        raise AppError(401, "session_ended", "Your session has ended. Sign in again")
+    if row is None or not session_service.is_live(row[0], row[1]):
+        raise session_service.sign_in_again()
     return Principal(user=row[1], session=row[0])
 
 
@@ -107,7 +107,14 @@ def require(permission: Permission) -> Callable[..., User]:
     return check
 
 
-def org_access(permission: str) -> Callable[..., OrgAccess]:
+def _has_two_steps(db: Session, caller: Principal) -> bool:
+    if caller.session:
+        return caller.session.mfa
+    # A script cannot type a code. What counts is that the owner's account is protected.
+    return caller.user.totp_enabled or bool(passkey_service.list_for(db, caller.user.id))
+
+
+def org_access(permission: str, mfa_policy: bool = True) -> Callable[..., OrgAccess]:
     """Organization permission check. `org_id` comes from the path."""
 
     def check(org_id: uuid.UUID, caller: Caller, db: Db) -> OrgAccess:
@@ -116,8 +123,7 @@ def org_access(permission: str) -> Callable[..., OrgAccess]:
         if member is None or (caller.api_key and caller.api_key.org_id != org_id):
             raise not_found("Organization")
         org = db.get_one(Organization, org_id)
-        has_mfa = caller.session.mfa if caller.session else caller.user.totp_enabled
-        if org.require_mfa and not has_mfa:
+        if mfa_policy and org.require_mfa and not _has_two_steps(db, caller):
             raise AppError(403, "mfa_required", "This organization needs two-step verification")
         role = OrgRole(member.role)
         permissions = set(ORG_PERMISSIONS[role])

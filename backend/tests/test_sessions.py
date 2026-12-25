@@ -1,7 +1,9 @@
 from concurrent.futures import ThreadPoolExecutor
 
 from app.services import session_service
+from tests.authenticator import Authenticator
 from tests.conftest import PASSWORD, Browser, no_recent_login, sql
+from tests.test_mfa_passkeys import add_passkey, passkey_login
 
 
 def cookie(browser: Browser) -> str:
@@ -55,8 +57,31 @@ def test_two_tabs_can_refresh_together(person, mail):
     with ThreadPoolExecutor(4) as pool:
         replies = list(pool.map(lambda _: refresh_with(mail, token), range(4)))
     assert [r.status_code for r in replies] == [200] * 4
-    # Only one of them was given a new refresh token.
-    assert sum("set-cookie" in r.headers for r in replies) == 1
+
+
+def test_theft_inside_the_grace_period_is_found_later(person, mail):
+    """Both used the same token within seconds, so both hold a valid new one."""
+    ann = person("ann@example.com")
+    stolen = cookie(ann)
+    ann.post("/auth/refresh", expect=200)
+    thief = refresh_with(mail, stolen).cookies["refresh_token"]
+    after_grace()
+    ann.post("/auth/refresh", expect=200)
+    after_grace()
+    assert refresh_with(mail, thief).status_code == 401
+    ann.get("/me", 401)
+    assert "We signed out one of your devices" in mail.subjects("ann@example.com")
+
+
+def test_a_lost_answer_does_not_look_like_theft(person, mail):
+    """The server rotated the token, but the connection broke before the cookie arrived."""
+    ann = person("ann@example.com")
+    before = cookie(ann)
+    ann.post("/auth/refresh", expect=200)
+    ann.http.cookies.clear()
+    again = refresh_with(mail, before)
+    after_grace()
+    assert refresh_with(mail, again.cookies["refresh_token"]).status_code == 200
 
 
 def test_logout_works_at_once(person):
@@ -91,6 +116,12 @@ def test_list_and_end_sessions(person, mail):
     ann.post("/me/sessions/end-others", expect=204)
     phone.get("/me", 401)
     ann.get("/me", 200)
+
+
+def test_signing_in_again_replaces_the_session_of_this_browser(person):
+    ann = person("ann@example.com")
+    ann.login("ann@example.com")
+    assert len(ann.get("/me/sessions", 200).json()) == 1
 
 
 def test_change_password(person, mail):
@@ -139,12 +170,50 @@ def test_password_reset_cancels_an_email_change(person, mail):
     ann.post("/auth/confirm-email-change", {"token": mail.token("thief@example.com")}, 400)
 
 
-def test_change_to_a_used_email_is_silent(person, mail):
+def test_email_taken_while_the_link_was_open(person, mail):
+    ann = person("ann@example.com")
+    ann.post("/me/email", {"email": "new@example.com"}, 202)
+    token = mail.token("new@example.com")
+    person("new@example.com")
+    reply = ann.post("/auth/confirm-email-change", {"token": token}, 409)
+    assert reply.json()["code"] == "email_taken"
+
+
+def test_email_changes_do_not_block_a_password_reset(person):
+    ann = person("ann@example.com")
+    for number in range(5):
+        ann.post("/me/email", {"email": f"thief{number}@example.com"}, 202)
+    ann.post("/me/email", {"email": "thief9@example.com"}, 429)
+    ann.post("/auth/forgot-password", {"email": "ann@example.com"}, 202)
+
+
+def test_change_to_a_used_email_looks_like_any_other(person, mail):
     ann = person("ann@example.com")
     person("bob@example.com")
-    before = len(mail.to("bob@example.com"))
-    ann.post("/me/email", {"email": "bob@example.com"}, 202)
-    assert len(mail.to("bob@example.com")) == before
+
+    def visible(email):
+        """Everything that the person who asks can see."""
+        ann.post("/me/email", {"email": email}, 202)
+        event = ann.get("/me/activity", 200).json()[0]
+        return event["action"], event["detail"], mail.subjects("ann@example.com")[-1]
+
+    assert visible("bob@example.com") == visible("free@example.com")
+    assert mail.subjects("bob@example.com")[-1] == "Someone tried to use your email address"
+
+
+def test_reset_removes_what_an_intruder_may_have_added(person, mail):
+    ann, device = person("ann@example.com"), Authenticator()
+    add_passkey(ann, device)
+    org = ann.post("/orgs", {"name": "Acme"}, 201).json()["id"]
+    body = {"name": "x", "scopes": ["projects:read"]}
+    key = ann.post(f"/orgs/{org}/api-keys", body, 201).json()["secret"]
+    ann.post("/auth/forgot-password", {"email": "ann@example.com"}, 202)
+    body = {"token": mail.token("ann@example.com"), "password": "a brand new password"}
+    ann.post("/auth/reset-password", body, 204)
+    passkey_login(Browser(mail), device, expect=400)
+    robot = Browser(mail)
+    robot.use(key)
+    robot.get("/whoami", 401)
 
 
 def test_delete_account(person):

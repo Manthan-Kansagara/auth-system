@@ -1,6 +1,7 @@
 import jwt
 import pytest
 
+from app.core import context as context_module
 from app.core import security
 from app.core.config import DEV_JWT_SECRET, Settings
 from tests.conftest import PASSWORD, Browser, sql
@@ -12,8 +13,8 @@ def test_account_exists_only_after_the_email_is_confirmed(browser, mail):
     assert sql("SELECT * FROM users") == []
     login = {"email": "ann@example.com", "password": PASSWORD}
     assert browser.post("/auth/login", login).status_code == 401
-    browser.post("/auth/verify-email", {"token": mail.token("ann@example.com")}, 204)
-    browser.login("ann@example.com")
+    link = {"token": mail.token("ann@example.com"), "password": PASSWORD}
+    browser.use(browser.post("/auth/verify-email", link, 200).json()["access_token"])
     assert browser.get("/me", 200).json()["email"] == "ann@example.com"
 
 
@@ -26,13 +27,18 @@ def test_signup_reply_does_not_reveal_an_existing_account(browser, mail):
     assert mail.subjects("ann@example.com")[-1] == "You already have an account"
 
 
-def test_each_signup_link_carries_its_own_password(mail):
-    """An attacker signs up first with the victim's address. The victim's link wins."""
+def test_an_attacker_cannot_choose_the_password_of_a_new_account(mail):
+    """Both sign up with the victim's address, and the victim opens the attacker's email."""
     victim, attacker = Browser(mail), Browser(mail)
     body = {"email": "victim@example.com", "name": "V"}
-    attacker.post("/auth/signup", {**body, "password": "attacker password"}, 202)
     victim.post("/auth/signup", {**body, "password": PASSWORD}, 202)
-    victim.post("/auth/verify-email", {"token": mail.token("victim@example.com")}, 204)
+    own_link = mail.token("victim@example.com")
+    attacker.post("/auth/signup", {**body, "password": "attacker password"}, 202)
+    wrong_link = {"token": mail.token("victim@example.com"), "password": PASSWORD}
+    reply = victim.post("/auth/verify-email", wrong_link, 400)
+    assert reply.json()["code"] == "wrong_password"
+    assert sql("SELECT * FROM users") == []
+    victim.post("/auth/verify-email", {"token": own_link, "password": PASSWORD}, 200)
     victim.login("victim@example.com", PASSWORD)
     bad = {"email": "victim@example.com", "password": "attacker password"}
     attacker.post("/auth/login", bad, 401)
@@ -40,7 +46,7 @@ def test_each_signup_link_carries_its_own_password(mail):
 
 def test_email_links_work_once_and_expire(browser, mail):
     browser.signup("ann@example.com")
-    used = {"token": mail.token("ann@example.com")}
+    used = {"token": mail.token("ann@example.com"), "password": PASSWORD}
     assert browser.post("/auth/verify-email", used, 400).json()["code"] == "bad_link"
     browser.post("/auth/magic-link", {"email": "ann@example.com"}, 202)
     sql("UPDATE one_time_tokens SET expires_at = now()")
@@ -167,6 +173,35 @@ def test_other_sites_are_refused(browser):
 
 def test_answers_are_not_cached(browser):
     assert browser.get("/health", 200).headers["cache-control"] == "no-store"
+
+
+def test_expected_errors_do_not_pile_up(browser):
+    """One shared exception object would keep the memory of every failed request."""
+    from app.services import token_service
+
+    assert token_service.bad_link() is not token_service.bad_link()
+
+
+def test_mail_server_certificate_is_checked(monkeypatch):
+    import ssl
+
+    seen = {}
+
+    class Server:
+        def __init__(self, *_, **__): ...
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_): ...
+        def starttls(self, context=None):
+            seen["mode"] = context.verify_mode
+
+        def send_message(self, message): ...
+
+    monkeypatch.setattr(context_module.smtplib, "SMTP", Server)
+    monkeypatch.setattr(context_module.settings, "smtp_starttls", True)
+    context_module.deliver({"Subject": "x"})
+    assert seen["mode"] == ssl.CERT_REQUIRED
 
 
 def test_production_refuses_development_secrets():

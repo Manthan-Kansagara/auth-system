@@ -4,10 +4,9 @@ python -m scripts.seed
 ADMIN_EMAIL=... ADMIN_PASSWORD=... python -m scripts.seed
 """
 
-import os
-
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models import Role, User, UserRole
@@ -15,11 +14,11 @@ from app.services.admin_service import sync_system_roles
 
 
 def main() -> None:
-    email = os.getenv("ADMIN_EMAIL", "").strip().lower()
-    password = os.getenv("ADMIN_PASSWORD", "")
+    email, password = settings.admin_email.strip().lower(), settings.admin_password
     with SessionLocal() as db:
         sync_system_roles(db)
         if not email:
+            print("roles are ready; set ADMIN_EMAIL and ADMIN_PASSWORD to create an admin")
             return
         user = db.scalar(select(User).where(User.email == email))
         if user is None:
