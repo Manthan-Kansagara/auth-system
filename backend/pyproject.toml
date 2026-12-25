@@ -1,0 +1,56 @@
+[project]
+name = "auth-system-backend"
+version = "1.0.0"
+description = "Authentication and authorization API: sessions, 2FA, passkeys, social login, roles, organizations and API keys."
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1",
+    "cryptography>=51.0.1",
+    "email-validator>=2.4.0",
+    "fastapi>=0.168.4",
+    "httpx>=0.29.0",
+    "psycopg[binary]>=3.3.11",
+    "pwdlib[argon2]>=0.4.2",
+    "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
+    "pyotp>=2.12.5",
+    "python-multipart>=0.0.37",
+    "redis>=8.2.1",
+    "segno>=1.6.6",
+    "sqlalchemy>=2",
+    "uvicorn[standard]>=0.58.0",
+    "webauthn>=3.1.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-n 4 -q"
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "S"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+"tests/conftest.py" = ["S", "E402"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[dependency-groups]
+dev = [
+    "cbor2>=6.3.0",
+    "mypy>=2.5.0",
+    "pip-audit>=2.10.1",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-xdist>=3.9.0",
+    "ruff>=0.17.8",
+]
