@@ -1,0 +1,66 @@
+# docker compose up -d db redis mail   -> only what local development needs
+# docker compose --profile app up -d   -> the whole product on http://localhost:8080
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: auth
+    ports: ["127.0.0.1:5438:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d auth"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6382:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Catches every email in development. Read them at http://localhost:8025
+  mail:
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+
+  # A tiny OpenID Connect provider, so social login works without Google credentials.
+  demo-idp:
+    profiles: [app]
+    build: ./backend
+    command: [".venv/bin/uvicorn", "scripts.demo_idp:app", "--host", "0.0.0.0", "--port", "8090"]
+    ports: ["127.0.0.1:8090:8090"]
+
+  api:
+    profiles: [app]
+    build: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/auth
+      REDIS_URL: redis://redis:6379/0
+      SMTP_HOST: mail
+      SMTP_PORT: 1025
+      FRONTEND_URL: http://localhost:8080
+      DEMO_IDP_BROWSER_URL: http://localhost:8090
+      DEMO_IDP_SERVER_URL: http://demo-idp:8090
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      mail: {condition: service_started}
+
+  web:
+    profiles: [app]
+    build: ./frontend
+    ports: ["127.0.0.1:8080:80"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
