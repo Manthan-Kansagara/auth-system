@@ -1,0 +1,10 @@
+{
+ "name": "Auth System",
+ "versions": "FastAPI · PostgreSQL · Redis · React",
+ "blurbs": {
+  "handbook": "How sign-in, sessions, 2FA, passkeys, roles and API keys work in a real product, and which tool does what.",
+  "interview": "How to approach a question, how deep to go, and a spoken answer for each one.",
+  "visual": "Every flow of the system as a picture, in the same order as the handbook.",
+  "cheatsheet": "Everything on a few pages for the night before."
+ }
+}

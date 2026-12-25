@@ -1,0 +1,218 @@
+{
+ "outputs": {
+  "handbook.md": [
+   "Auth_System_Learning_Handbook.pdf"
+  ],
+  "interview.md": [
+   "Auth_System_Interview_Answer_Guide.pdf"
+  ],
+  "visual.md": [
+   "Auth_System_Visual_Learning_Guide.pdf"
+  ],
+  "cheatsheet.md": [
+   "Auth_System_Revision_Cheat_Sheet.pdf"
+  ]
+ },
+ "topics": [
+  {
+   "topic": "Sign-up and email verification",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "4. Signup and email verification",
+   "terms": [
+    "pre-hijacking",
+    "enumeration"
+   ]
+  },
+  {
+   "topic": "Password storage and rules",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "5. Passwords",
+   "terms": [
+    "Argon2id",
+    "k-anonymity"
+   ]
+  },
+  {
+   "topic": "Password login and lockout",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "6. Login",
+   "terms": [
+    "dummy hash",
+    "Credential stuffing"
+   ]
+  },
+  {
+   "topic": "Access and refresh tokens, rotation",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "7. Sessions and tokens",
+   "terms": [
+    "refresh token",
+    "10 seconds"
+   ]
+  },
+  {
+   "topic": "Session and device management",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "7.7 Devices",
+   "terms": [
+    "Devices page"
+   ]
+  },
+  {
+   "topic": "Magic links and password reset",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "8. Email links",
+   "terms": [
+    "magic_link",
+    "reset_password"
+   ]
+  },
+  {
+   "topic": "Authenticator 2FA and backup codes",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "9. Two-step verification",
+   "terms": [
+    "TOTP",
+    "Backup codes"
+   ]
+  },
+  {
+   "topic": "Passkeys",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "10. Passkeys",
+   "terms": [
+    "WebAuthn",
+    "challenge"
+   ]
+  },
+  {
+   "topic": "Google and GitHub login",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "11. Social login",
+   "terms": [
+    "OAuth",
+    "PKCE",
+    "nonce"
+   ]
+  },
+  {
+   "topic": "Step-up",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "12. Proving it again",
+   "terms": [
+    "step-up"
+   ]
+  },
+  {
+   "topic": "Roles and permissions",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "13. Roles and permissions",
+   "terms": [
+    "RBAC",
+    "Privilege escalation"
+   ]
+  },
+  {
+   "topic": "Organizations and invitations",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "14. Organizations and API keys",
+   "terms": [
+    "Multi-tenancy",
+    "Invitations"
+   ]
+  },
+  {
+   "topic": "API keys",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "14.4 API keys",
+   "terms": [
+    "Least privilege",
+    "Scopes"
+   ]
+  },
+  {
+   "topic": "Admin panel and audit log",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "15. Admin area and audit log",
+   "terms": [
+    "audit log",
+    "suspend"
+   ]
+  },
+  {
+   "topic": "Uses of each library and tool",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "2. Tools and libraries",
+   "terms": [
+    "pwdlib",
+    "webauthn",
+    "segno",
+    "TanStack Query",
+    "Playwright"
+   ]
+  },
+  {
+   "topic": "Frontend flow",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "16. The frontend",
+   "terms": [
+    "RequireAuth",
+    "localStorage"
+   ]
+  },
+  {
+   "topic": "Testing",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "18. Testing",
+   "terms": [
+    "pytest",
+    "Playwright"
+   ]
+  },
+  {
+   "topic": "Production",
+   "source": "code",
+   "status": "covered",
+   "file": "handbook.md",
+   "heading": "19. Going to production",
+   "terms": [
+    "TRUSTED_PROXY",
+    "APP_ENV"
+   ]
+  }
+ ]
+}
